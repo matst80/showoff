@@ -4,6 +4,8 @@ import (
 	"flag"
 	"net"
 	"time"
+
+	"github.com/matst80/showoff/internal/httpx"
 )
 
 // Config holds client runtime configuration.
@@ -14,9 +16,12 @@ type Config struct {
 	Name        string
 	Token       string
 	Target      string
-	StripHost   bool
-	HostRewrite string
+	StripHost   bool   // Deprecated: use HeaderConfig instead
+	HostRewrite string // Deprecated: use HeaderConfig instead
 	GracePeriod time.Duration
+
+	// Header modification configuration (new)
+	HeaderConfig httpx.ModifierConfig
 }
 
 var cfg Config
@@ -51,4 +56,25 @@ func init() {
 			cfg.DataAddr = net.JoinHostPort(cfg.Host, "9001")
 		}
 	}
+
+	// Convert legacy flags to new HeaderConfig for backward compatibility
+	initHeaderConfig()
+}
+
+// initHeaderConfig initializes HeaderConfig from legacy flags for backward compatibility.
+// This allows existing clients using -strip-host or -host-rewrite to continue working.
+func initHeaderConfig() {
+	if cfg.StripHost {
+		// StripHost: remove Host header
+		cfg.HeaderConfig.RemoveHeaders = []string{"Host"}
+	} else if cfg.HostRewrite != "" {
+		// HostRewrite: set Host header to specified value
+		cfg.HeaderConfig.SetHeaders = map[string]string{
+			"Host": cfg.HostRewrite,
+		}
+	}
+
+	// Enable validation for safety (CRLF injection protection)
+	cfg.HeaderConfig.ValidateHeaderNames = true
+	cfg.HeaderConfig.ValidateHeaderValues = true
 }

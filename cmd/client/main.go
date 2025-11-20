@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,6 +22,10 @@ import (
 // activeTunnels tracks currently active proxy tunnels (established data connections).
 var activeTunnels sync.WaitGroup
 
+// headerModifier is a reusable header modification engine created at startup.
+// Using a single instance avoids per-request allocation for better performance.
+var headerModifier *httpx.Modifier
+
 // waitForDrain waits for all active tunnels to finish or the timeout, whichever first.
 func waitForDrain(timeout time.Duration) bool {
 	done := make(chan struct{})
@@ -38,6 +41,13 @@ func waitForDrain(timeout time.Duration) bool {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Initialize header modifier at startup (reusable for all requests)
+	var err error
+	headerModifier, err = httpx.NewModifier(cfg.HeaderConfig, nil)
+	if err != nil {
+		log.Fatalf("failed to create header modifier: %v", err)
+	}
 
 	log.Printf("showoff client starting name=%s target=%s server=%s data=%s", cfg.Name, cfg.Target, cfg.ServerAddr, cfg.DataAddr)
 	for {
@@ -148,24 +158,33 @@ func handleRequest(req proto.Request, cfg *Config) {
 	}
 	// Intercept and possibly modify the initial HTTP headers from dataConn before passing to local.
 	rd := bufio.NewReader(dataConn)
-	modified, bodyRemainder, err := readAndMaybeRewriteHeaders(rd, cfg.StripHost, cfg.HostRewrite)
+
+	// Parse HTTP request headers (64KB limit for consistency with server)
+	const maxHeaderBytes = 64 * 1024
+	parsed, _, err := httpx.ParseRequest(rd, maxHeaderBytes, nil)
 	if err != nil {
-		log.Printf("header rewrite error (forwarding raw): %v", err)
-		// If we failed, fall back: write what we read so far then continue raw proxy.
-		if len(modified) > 0 {
-			_, _ = local.Write(modified)
-		}
-		go proxy(local, dataConn)
-		go proxy(dataConn, local)
+		log.Printf("header parse error (closing connection): %v", err)
+		_, _ = dataConn.Write([]byte("HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\nMalformed request"))
+		_ = dataConn.Close()
+		_ = local.Close()
 		return
 	}
-	// Send modified headers
-	if len(modified) > 0 {
-		_, _ = local.Write(modified)
+
+	// Apply header modifications using the reusable modifier
+	if err := headerModifier.Apply(parsed, ""); err != nil {
+		log.Printf("header modification error (closing connection): %v", err)
+		_, _ = dataConn.Write([]byte("HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: 26\r\n\r\nHeader modification failed"))
+		_ = dataConn.Close()
+		_ = local.Close()
+		return
 	}
-	// Forward any body bytes already read with the headers.
-	if bodyRemainder != nil && bodyRemainder.Len() > 0 {
-		_, _ = io.Copy(local, bodyRemainder)
+
+	// Write modified headers to local target
+	if _, err := parsed.WriteTo(local); err != nil {
+		log.Printf("failed to write headers to local target: %v", err)
+		_ = dataConn.Close()
+		_ = local.Close()
+		return
 	}
 	// Continue streaming: requests (remaining from rd) to local; responses back to dataConn.
 	activeTunnels.Add(1)
@@ -187,30 +206,6 @@ func handleRequest(req proto.Request, cfg *Config) {
 		wg.Wait()
 		activeTunnels.Done()
 	}()
-}
-
-// readAndMaybeRewriteHeaders reads HTTP/1.x request headers from rd and applies host stripping / rewriting.
-// Returns the rewritten header bytes (including terminating CRLF CRLF), a buffer containing any body bytes
-// that were read past the header boundary, or an error.
-func readAndMaybeRewriteHeaders(rd *bufio.Reader, stripHost bool, hostRewrite string) ([]byte, *bytes.Buffer, error) {
-	// Use shared httpx parser (same max as server for consistency) - 64KiB cap.
-	const maxHeaderBytes = 64 * 1024
-	parsed, _, err := httpx.ParseRequest(rd, maxHeaderBytes, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	// Apply rewrites.
-	if stripHost {
-		parsed.StripHost()
-	} else if hostRewrite != "" {
-		parsed.ReplaceHost(hostRewrite)
-	}
-	var out bytes.Buffer
-	if _, err := parsed.WriteTo(&out); err != nil {
-		return nil, nil, err
-	}
-	// Body start already written by WriteTo; remaining body bytes come from rd.
-	return out.Bytes(), nil, nil
 }
 
 func writeJSONLine(w io.Writer, v any) error {
