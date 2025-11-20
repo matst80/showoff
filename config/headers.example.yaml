@@ -1,0 +1,116 @@
+# Header Modification Configuration Example
+#
+# This file demonstrates how to configure header modifications for the Showoff tunnel client.
+# Copy this file to headers.yaml and customize for your needs.
+#
+# Usage: showoff-client --header-config=config/headers.yaml
+#
+# NOTE: YAML config support is planned but not yet implemented.
+# Currently, use command-line flags: -strip-host or -host-rewrite
+
+# Header modification rules (applied in order: remove → set → add → augment XFF)
+modifiers:
+  # Headers to remove from requests before forwarding to local target
+  # Names are case-insensitive
+  # Example use cases:
+  #   - Remove authentication headers that shouldn't reach local service
+  #   - Remove cookies for stateless services
+  #   - Remove internal proxy headers
+  remove_headers:
+    - "Cookie"                # Remove all cookies
+    - "Authorization"         # Remove auth headers
+    - "X-Internal-Auth"       # Remove internal authentication
+    - "X-Original-IP"         # Remove IP tracking headers
+
+  # Headers to set/replace (overwrites existing values)
+  # If header doesn't exist, it's added
+  # Example use cases:
+  #   - Rewrite Host header for virtual hosting
+  #   - Set consistent X-Forwarded-Proto
+  #   - Override headers from public requests
+  set_headers:
+    Host: "internal.example.com"           # Override Host header
+    X-Forwarded-Proto: "https"             # Force HTTPS scheme
+    X-Real-IP: "192.168.1.100"            # Set fixed IP for local service
+
+  # Headers to add/append (preserves existing headers with same name)
+  # Values are arrays to support multiple headers with same name
+  # Example use cases:
+  #   - Add custom identification headers
+  #   - Tag requests with environment/version info
+  #   - Add security headers
+  add_headers:
+    X-Proxy-Name:
+      - "showoff-tunnel"                   # Identify proxy type
+    X-Environment:
+      - "production"                       # Environment tag
+    X-Service-Version:
+      - "v2.1.0"                          # Service version
+    X-Custom-Header:
+      - "value1"                          # Multiple values
+      - "value2"                          # for same header
+
+  # Special behaviors
+
+  # Append client IP to X-Forwarded-For header (applied after all other modifications)
+  # Useful for preserving original client IP through multiple proxies
+  augment_xff: true
+
+  # Validation settings (STRONGLY RECOMMENDED for production)
+
+  # Validate header names are RFC 7230 compliant
+  # Catches configuration errors and malformed headers
+  # Default: false (for backward compatibility)
+  # Production: true
+  validate_header_names: true
+
+  # Validate header values for CRLF injection and control characters
+  # CRITICAL for security - prevents header injection attacks
+  # Default: false (for backward compatibility)
+  # Production: true (REQUIRED)
+  validate_header_values: true
+
+  # Observability settings
+
+  # Log all header modifications for debugging
+  # Warning: Can be very verbose in high-traffic scenarios
+  # Default: false
+  # Use only for troubleshooting
+  log_modifications: false
+
+# Configuration examples for common scenarios:
+
+# Example 1: Simple Host rewriting (equivalent to -host-rewrite flag)
+# modifiers:
+#   set_headers:
+#     Host: "localhost"
+
+# Example 2: Strip Host header (equivalent to -strip-host flag)
+# modifiers:
+#   remove_headers:
+#     - "Host"
+
+# Example 3: Security-hardened proxy (remove sensitive headers)
+# modifiers:
+#   remove_headers:
+#     - "Cookie"
+#     - "Authorization"
+#     - "X-API-Key"
+#   validate_header_names: true
+#   validate_header_values: true
+
+# Example 4: Production setup with XFF and validation
+# modifiers:
+#   augment_xff: true
+#   validate_header_names: true
+#   validate_header_values: true
+#   log_modifications: false
+
+# Example 5: Development setup with verbose logging
+# modifiers:
+#   add_headers:
+#     X-Environment:
+#       - "development"
+#   validate_header_names: true
+#   validate_header_values: true
+#   log_modifications: true
