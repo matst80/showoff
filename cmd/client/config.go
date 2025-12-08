@@ -26,7 +26,7 @@ func init() {
 	// Register all flags first; previously Parse was called before definitions so user-supplied flags were ignored.
 	flag.StringVar(&cfg.ServerAddr, "server", "127.0.0.1:9000", "server control address")
 	flag.StringVar(&cfg.DataAddr, "data", "127.0.0.1:9001", "server data address")
-	flag.StringVar(&cfg.Host, "host", "show.knatofs.se", "base host; if set and --server/--data not explicitly provided, they default to host:9000 & host:9001")
+	flag.StringVar(&cfg.Host, "host", "show.k6n.net", "base host; if set and --server/--data not explicitly provided, they default to host:9000 & host:9001")
 	flag.StringVar(&cfg.Name, "name", "demo", "public name to register")
 	flag.StringVar(&cfg.Token, "token", "", "shared secret token")
 	flag.StringVar(&cfg.Target, "target", "127.0.0.1:3000", "local address to expose")
