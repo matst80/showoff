@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: server
-          image: registry.knatofs.se/showoff-server:latest
+          image: registry.k6n.net/showoff-server:latest
           imagePullPolicy: Always
           args:
             - "-public=:8080"
@@ -25,7 +25,7 @@ spec:
             - "-data=:9001"
             - "-metrics=:9100"
             - "-request-timeout=30s"
-            - "-domain=show.knatofs.se"
+            - "-domain=show.k6n.net"
             - "-max-header-size=32768"
           ports:
             - name: public
@@ -143,10 +143,10 @@ spec:
   ingressClassName: nginx
   tls:
     - hosts:
-        - "*.show.knatofs.se"
+        - "*.show.k6n.net"
       secretName: showoff-wildcard-cert
   rules:
-    - host: "*.show.knatofs.se"
+    - host: "*.show.k6n.net"
       http:
         paths:
           - path: /
